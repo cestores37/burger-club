@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Burger Club</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍔</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=3">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<link rel="stylesheet" href="css/style.css?v=4">
 </head>
 <body>
 
@@ -77,7 +76,10 @@
       <div id="leaderboard-view" class="hidden"></div>
     </div>
     <div id="sidebar-backdrop"></div>
-    <div id="map"></div>
+    <div id="map-area">
+      <div id="map"></div>
+      <div id="map-error" class="hidden" role="alert"></div>
+    </div>
   </div>
 
   <!-- Modal panel (detail / add review / add entry) -->
@@ -88,7 +90,6 @@
     </div>
   </div>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script type="module" src="js/app.js"></script>
 </body>
 </html>
