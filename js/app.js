@@ -144,6 +144,18 @@ filterFavoritesCheckbox.addEventListener('change', () => {
   renderMarkers();
 });
 
+// Filters start hidden. The count shows how many are on, even while hidden.
+el('filters-toggle').addEventListener('click', () => {
+  const isHidden = el('filters-options').classList.toggle('hidden');
+  el('filters-toggle').setAttribute('aria-expanded', String(!isHidden));
+  el('filters-toggle-label').textContent = isHidden ? 'Show' : 'Hide';
+});
+el('filters-options').addEventListener('change', () => {
+  const count = [filterAddedBy, filterOfficialOnly, filterSuggestedOnly, filterFavoritesOnly].filter(Boolean).length;
+  el('filters-count').textContent = `${count} on`;
+  el('filters-count').classList.toggle('hidden', !count);
+});
+
 // ---------------- mobile sidebar drawer ----------------
 const sidebarEl = el('sidebar');
 const sidebarBackdrop = el('sidebar-backdrop');
