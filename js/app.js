@@ -561,7 +561,10 @@ async function initMapIfNeeded() {
       center: { lat: 40.7128, lng: -74.0060 },
       zoom: 12,
       mapId: GOOGLE_MAP_ID,
-      gestureHandling: 'greedy' // one-finger drag and plain scroll-to-zoom
+      gestureHandling: 'greedy', // one-finger drag and plain scroll-to-zoom
+      mapTypeControl: false,     // Map / Satellite switch
+      streetViewControl: false,  // Street View person
+      cameraControl: false       // round button with the move and zoom arrows
     });
     renderMarkers(); // the places may have arrived before the map did
   } catch (err) {
