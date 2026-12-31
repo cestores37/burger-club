@@ -21,6 +21,9 @@
 
 * { box-sizing: border-box; }
 
+/* No pinch or double-tap zoom on the page itself. The map handles its own. */
+html { touch-action: pan-x pan-y; }
+
 html, body {
   margin: 0;
   height: 100%;
@@ -1001,6 +1004,11 @@ button {
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
+/* iPhones zoom the page when you tap a text box or menu smaller than 16px */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px !important; }
+}
 
 @media (max-width: 760px) {
   .menu-toggle { display: inline-flex; }
