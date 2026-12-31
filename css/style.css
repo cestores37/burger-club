@@ -534,16 +534,15 @@ button {
   opacity: 0.65;
   margin: 6px 0 3px;
 }
-.form-total {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
+.form-scores {
   margin-bottom: 14px;
   padding: 8px 0;
   border-top: 1px dashed var(--line);
   border-bottom: 1px dashed var(--line);
-  font-weight: 700;
+  font-size: 13px;
 }
+.form-scores > div { display: flex; justify-content: space-between; padding: 2px 0; }
+.form-scores .form-total { font-size: 15px; font-weight: 700; }
 
 .meter-num {
   font-family: 'JetBrains Mono', monospace;

@@ -373,20 +373,35 @@ function renderAddedByFilterOptions() {
 function reviewsFor(restaurantId) {
   return reviews.filter(r => r.restaurantId === restaurantId);
 }
-// One review's three scores. The total is the average of the other two, worked out
-// here so reviews saved when there was also an Establishment score count the same way.
-function scoresOf(rv) {
-  const burger = Number(rv.burgerRating ?? rv.rating);
-  const sides = Number(rv.sidesRating ?? rv.rating);
-  return { burger, sides, total: (burger + sides) / 2 };
+// People rate three things: burger, sides/drinks and establishment. Those make three
+// scores: burger, extras (the average of the other two) and total (the average of all three).
+const EXTRAS_LABEL = 'Sides &amp; Establishment';
+function calcScores({ burger, sides, establishment }) {
+  return { burger, extras: (sides + establishment) / 2, total: (burger + sides + establishment) / 3 };
+}
+// Reviews from before the separate ratings only have an overall one, so that stands in.
+function ratingsOf(rv) {
+  return {
+    burger: Number(rv.burgerRating ?? rv.rating),
+    sides: Number(rv.sidesRating ?? rv.rating),
+    establishment: Number(rv.establishmentRating ?? rv.rating)
+  };
 }
 function averageScores(rs) {
   if (!rs.length) return null;
-  const mean = (key) => rs.reduce((sum, rv) => sum + scoresOf(rv)[key], 0) / rs.length;
-  return { burger: mean('burger'), sides: mean('sides'), total: mean('total') };
+  const mean = (value) => rs.reduce((sum, rv) => sum + value(rv), 0) / rs.length;
+  return {
+    burger: mean(rv => ratingsOf(rv).burger),
+    extras: mean(rv => calcScores(ratingsOf(rv)).extras),
+    total: mean(rv => rv.rating)
+  };
 }
-function breakdownHtml({ burger, sides }) {
-  return `<div class="breakdown">Burger ${burger.toFixed(1)} · Sides/Drinks ${sides.toFixed(1)}</div>`;
+function averagesLineHtml({ burger, extras }) {
+  return `<div class="breakdown">Burger ${burger.toFixed(1)} · ${EXTRAS_LABEL} ${extras.toFixed(1)}</div>`;
+}
+function reviewRatingsHtml(rv) {
+  const { burger, sides, establishment } = ratingsOf(rv);
+  return `<div class="breakdown">Burger ${burger.toFixed(1)} · Sides/Drinks ${sides.toFixed(1)} · Establishment ${establishment.toFixed(1)}</div>`;
 }
 function meterHtml(label, rating) {
   const pct = Math.max(0, Math.min(100, rating * 10));
@@ -397,7 +412,7 @@ function meterHtml(label, rating) {
   </div>`;
 }
 function allMetersHtml(scores) {
-  return meterHtml('Burger', scores.burger) + meterHtml('Sides / Drinks', scores.sides) + meterHtml('Total', scores.total);
+  return meterHtml('Burger', scores.burger) + meterHtml(EXTRAS_LABEL, scores.extras) + meterHtml('Total', scores.total);
 }
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -428,7 +443,7 @@ function entryCardHtml(r) {
       <div class="addr">${escapeHtml(r.address || '')}</div>
       ${isSuggested
         ? `<div class="count-tag">Suggested by ${escapeHtml(addedByName(r))}</div>`
-        : (avg ? (reviewsBurgerOnly ? meterHtml('Burger', avg.burger) : meterHtml('Total', avg.total) + breakdownHtml(avg)) : '<div class="count-tag">No ratings yet</div>')}
+        : (avg ? (reviewsBurgerOnly ? meterHtml('Burger', avg.burger) : meterHtml('Total', avg.total) + averagesLineHtml(avg)) : '<div class="count-tag">No ratings yet</div>')}
       ${!isSuggested ? `<div class="entry-meta-row"><span class="count-tag">${count} review${count === 1 ? '' : 's'}</span></div>` : ''}
     </div>
   `;
@@ -559,7 +574,7 @@ function openUserProfilePanel(userId) {
         <div>
           <div class="bs-label">Average total</div>
           <div class="bs-value">${avg ? `${avg.total.toFixed(1)}<span class="meter-max">/10</span>` : '—'}</div>
-          ${avg ? breakdownHtml(avg) : ''}
+          ${avg ? averagesLineHtml(avg) : ''}
         </div>
         <div class="bs-count">${myReviews.length} review${myReviews.length === 1 ? '' : 's'}</div>
       </div>
@@ -573,9 +588,9 @@ function openUserProfilePanel(userId) {
             <div class="review-item">
               <div class="who">
                 <span class="who-name">${escapeHtml(restaurant ? restaurant.name : 'Unknown place')}</span>
-                <span>${scoresOf(rv).total.toFixed(1)}/10</span>
+                <span>${rv.rating.toFixed(1)}/10</span>
               </div>
-              ${breakdownHtml(scoresOf(rv))}
+              ${reviewRatingsHtml(rv)}
               ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
             </div>
           `;
@@ -693,14 +708,14 @@ function buildPopupHtml(r) {
   const rowsHtml = rs.length
     ? rs.map(rv => `<div class="popup-review-row">
         <span>${escapeHtml(displayNameFor(rv.userId, rv.userName))}</span>
-        <span>${scoresOf(rv).total.toFixed(1)}/10</span>
+        <span>${rv.rating.toFixed(1)}/10</span>
       </div>`).join('')
     : `<div class="popup-review-row"><span>No reviews yet</span></div>`;
   return `
     <div class="popup-title">${r.official ? '⭐ ' : ''}${escapeHtml(r.name)}</div>
     <div class="popup-addr">${escapeHtml(r.address || '')}</div>
     <div class="popup-addedby">Added by ${escapeHtml(addedByName(r))}</div>
-    ${avg ? meterHtml('Total', avg.total) + breakdownHtml(avg) : ''}
+    ${avg ? meterHtml('Total', avg.total) + averagesLineHtml(avg) : ''}
     <div class="popup-reviews">${rowsHtml}</div>
   `;
 }
@@ -782,7 +797,7 @@ function myReviewFor(restaurantId) {
   return reviewsFor(restaurantId).find(rv => rv.userId === currentUser?.uid);
 }
 function reviewFingerprint(rv) {
-  return rv ? JSON.stringify([rv.burgerRating, rv.sidesRating, rv.comment || '']) : '';
+  return rv ? JSON.stringify([rv.burgerRating, rv.sidesRating, rv.establishmentRating, rv.comment || '']) : '';
 }
 
 // Draws the whole panel, including a fresh review form.
@@ -804,9 +819,11 @@ function renderDetailPanel(restaurantId) {
       <div id="review-form">
         ${sliderField('burger', 'Burger', myReview?.burgerRating, isGuestUser)}
         ${sliderField('sides', 'Sides / Drinks', myReview?.sidesRating, isGuestUser)}
-        <div class="form-total">
-          <span>Total</span>
-          <span class="slider-num" id="form-total"></span>
+        ${sliderField('establishment', 'Establishment', myReview?.establishmentRating, isGuestUser)}
+        <div class="form-scores">
+          <div><span>Burger</span><span class="slider-num" id="form-burger"></span></div>
+          <div><span>${EXTRAS_LABEL}</span><span class="slider-num" id="form-extras"></span></div>
+          <div class="form-total"><span>Total</span><span class="slider-num" id="form-total"></span></div>
         </div>
 
         <div class="field">
@@ -827,7 +844,8 @@ function renderDetailPanel(restaurantId) {
     restaurantId,
     ratings: {
       burger: myReview?.burgerRating ?? 5.0,
-      sides: myReview?.sidesRating ?? 5.0
+      sides: myReview?.sidesRating ?? 5.0,
+      establishment: myReview?.establishmentRating ?? 5.0
     },
     loadedFrom: reviewFingerprint(myReview),
     edits: 0
@@ -837,18 +855,19 @@ function renderDetailPanel(restaurantId) {
   el('panel-close').addEventListener('click', closePanel);
   el('review-form').addEventListener('input', () => { form.edits++; });
 
-  const showTotal = () => {
-    el('form-total').textContent = ((form.ratings.burger + form.ratings.sides) / 2).toFixed(1);
+  const showScores = () => {
+    const scores = calcScores(form.ratings);
+    ['burger', 'extras', 'total'].forEach(key => { el(`form-${key}`).textContent = scores[key].toFixed(1); });
   };
-  showTotal();
-  ['burger', 'sides'].forEach(cat => {
+  showScores();
+  ['burger', 'sides', 'establishment'].forEach(cat => {
     const input = document.querySelector(`input[data-cat="${cat}"]`);
     const readout = document.querySelector(`.slider-num[data-cat="${cat}"]`);
     input.addEventListener('input', () => {
       const val = parseFloat(input.value);
       form.ratings[cat] = val;
       readout.textContent = val.toFixed(1);
-      showTotal();
+      showScores();
     });
   });
 
@@ -955,9 +974,9 @@ function renderDetailReviews(r) {
         <div class="review-item">
           <div class="who">
             <span class="who-name">${escapeHtml(displayNameFor(rv.userId, rv.userName))}${positionFor(rv.userId) ? ` <span class="who-badge">${escapeHtml(positionFor(rv.userId))}</span>` : ''}</span>
-            <span>${scoresOf(rv).total.toFixed(1)}/10</span>
+            <span>${rv.rating.toFixed(1)}/10</span>
           </div>
-          ${breakdownHtml(scoresOf(rv))}
+          ${reviewRatingsHtml(rv)}
           ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
         </div>
       `).join('')}
@@ -979,13 +998,14 @@ async function saveReview(form) {
     userName: displayNameFor(currentUser.uid, currentUser.email.split('@')[0]),
     burgerRating: ratings.burger,
     sidesRating: ratings.sides,
-    rating: Math.round((ratings.burger + ratings.sides) / 2 * 10) / 10,
+    establishmentRating: ratings.establishment,
+    rating: Math.round(calcScores(ratings).total * 10) / 10,
     comment: el('review-comment').value.trim(),
     updatedAt: serverTimestamp()
   };
   form.edits++; // protect the form until the save is confirmed
   try {
-    await setDoc(doc(db, 'reviews', `${restaurantId}_${currentUser.uid}`), review, { merge: true }); // merge keeps any older Establishment score
+    await setDoc(doc(db, 'reviews', `${restaurantId}_${currentUser.uid}`), review);
     form.loadedFrom = reviewFingerprint(review);
     if (form.edits === editsAtSave + 1) form.edits = 0; // nothing typed since
   } catch (err) {
@@ -1280,9 +1300,9 @@ function openAccountPanel() {
             <div class="review-item">
               <div class="who">
                 <span>${escapeHtml(restaurant ? restaurant.name : 'Unknown place')}</span>
-                <span>${scoresOf(rv).total.toFixed(1)}/10</span>
+                <span>${rv.rating.toFixed(1)}/10</span>
               </div>
-              ${breakdownHtml(scoresOf(rv))}
+              ${reviewRatingsHtml(rv)}
               ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
               <div class="my-review-actions">
                 <button class="btn ghost-panel small" data-goto="${rv.restaurantId}">Edit</button>
