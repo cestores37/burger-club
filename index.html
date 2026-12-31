@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Burger Club</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍔</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=6">
+<link rel="stylesheet" href="css/style.css?v=7">
 </head>
 <body>
 
@@ -58,16 +58,22 @@
         </div>
       </div>
       <div id="filters-bar">
-        <h4 class="filters-heading">🍟 Filter</h4>
-        <div class="filters-row">
-          <span class="filter-label">Added By:</span>
-          <select id="filter-added-by" class="filter-select">
-            <option value="">All members</option>
-          </select>
+        <button type="button" id="filters-toggle" class="filters-heading" aria-expanded="false" aria-controls="filters-options">
+          <span>🍟 Filters</span>
+          <span id="filters-count" class="filters-count hidden"></span>
+          <span id="filters-toggle-label" class="filters-toggle-label">Show</span>
+        </button>
+        <div id="filters-options" class="hidden">
+          <div class="filters-row">
+            <span class="filter-label">Added By:</span>
+            <select id="filter-added-by" class="filter-select">
+              <option value="">All members</option>
+            </select>
+          </div>
+          <label class="filter-check"><input type="checkbox" id="filter-official"> ⭐ Official Meeting Locations</label>
+          <label class="filter-check"><input type="checkbox" id="filter-suggested"> 🔵 Suggested Meeting Locations</label>
+          <label class="filter-check"><input type="checkbox" id="filter-favorites"> ❤️ My favorites</label>
         </div>
-        <label class="filter-check"><input type="checkbox" id="filter-official"> ⭐ Official Meeting Locations</label>
-        <label class="filter-check"><input type="checkbox" id="filter-suggested"> 🔵 Suggested Meeting Locations</label>
-        <label class="filter-check"><input type="checkbox" id="filter-favorites"> ❤️ My favorites</label>
       </div>
       <div id="places-view">
         <div id="entry-list"></div>
