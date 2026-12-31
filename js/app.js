@@ -39,6 +39,8 @@ let filterAddedBy = '';
 let filterOfficialOnly = false;
 let filterSuggestedOnly = false;
 let filterFavoritesOnly = false;
+let reviewsBurgerOnly = false;    // Places tab: show the burger score instead of the total
+let leaderboardScore = 'total';   // Leaderboard tab: 'total' | 'burger'
 
 const CLUB_POSITIONS = [
   'Grillmaster General',
@@ -103,6 +105,7 @@ const userChip = el('user-chip');
 const entryList = el('entry-list');
 const emptyState = el('empty-state');
 const leaderboardView = el('leaderboard-view');
+const leaderboardLists = el('leaderboard-lists');
 const addEntryBtn = el('add-entry-btn');
 const suggestEntryBtn = el('suggest-entry-btn');
 const filterAddedBySelect = el('filter-added-by');
@@ -142,6 +145,22 @@ filterFavoritesCheckbox.addEventListener('change', () => {
   filterFavoritesOnly = filterFavoritesCheckbox.checked;
   renderEntryList();
   renderMarkers();
+});
+
+// This one changes which score is shown, not which places, so it isn't counted as a filter.
+el('burger-only').addEventListener('change', (e) => {
+  reviewsBurgerOnly = e.target.checked;
+  renderEntryList();
+});
+leaderboardView.querySelectorAll('[data-score]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    leaderboardScore = btn.dataset.score;
+    leaderboardView.querySelectorAll('[data-score]').forEach(b => {
+      b.classList.toggle('active', b === btn);
+      b.setAttribute('aria-pressed', String(b === btn));
+    });
+    renderLeaderboard();
+  });
 });
 
 // Filters start hidden. The count shows how many are on, even while hidden.
@@ -354,17 +373,46 @@ function renderAddedByFilterOptions() {
 function reviewsFor(restaurantId) {
   return reviews.filter(r => r.restaurantId === restaurantId);
 }
-function avgRating(restaurantId) {
-  const rs = reviewsFor(restaurantId);
-  if (!rs.length) return null;
-  return rs.reduce((s, r) => s + r.rating, 0) / rs.length;
+// People rate three things: burger, sides/drinks and establishment. Those make three
+// scores: burger, extras (the average of the other two) and total (the average of all three).
+const EXTRAS_LABEL = 'Sides &amp; Establishment';
+function calcScores({ burger, sides, establishment }) {
+  return { burger, extras: (sides + establishment) / 2, total: (burger + sides + establishment) / 3 };
 }
-function meterHtml(rating, max = 10) {
-  const pct = Math.max(0, Math.min(100, (rating / max) * 100));
-  return `<div class="meter-row">
+// Reviews from before the separate ratings only have an overall one, so that stands in.
+function ratingsOf(rv) {
+  return {
+    burger: Number(rv.burgerRating ?? rv.rating),
+    sides: Number(rv.sidesRating ?? rv.rating),
+    establishment: Number(rv.establishmentRating ?? rv.rating)
+  };
+}
+function averageScores(rs) {
+  if (!rs.length) return null;
+  const mean = (value) => rs.reduce((sum, rv) => sum + value(rv), 0) / rs.length;
+  return {
+    burger: mean(rv => ratingsOf(rv).burger),
+    extras: mean(rv => calcScores(ratingsOf(rv)).extras),
+    total: mean(rv => rv.rating)
+  };
+}
+function averagesLineHtml({ burger, extras }) {
+  return `<div class="breakdown">Burger ${burger.toFixed(1)} · ${EXTRAS_LABEL} ${extras.toFixed(1)}</div>`;
+}
+function reviewRatingsHtml(rv) {
+  const { burger, sides, establishment } = ratingsOf(rv);
+  return `<div class="breakdown">Burger ${burger.toFixed(1)} · Sides/Drinks ${sides.toFixed(1)} · Establishment ${establishment.toFixed(1)}</div>`;
+}
+function meterHtml(label, rating) {
+  const pct = Math.max(0, Math.min(100, rating * 10));
+  return `<div class="meter-label">${label}</div>
+  <div class="meter-row">
     <div class="burger-meter" style="--pct:${pct}%"></div>
     <div class="meter-num">${rating.toFixed(1)}<span class="meter-max">/10</span></div>
   </div>`;
+}
+function allMetersHtml(scores) {
+  return meterHtml('Burger', scores.burger) + meterHtml(EXTRAS_LABEL, scores.extras) + meterHtml('Total', scores.total);
 }
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -385,7 +433,7 @@ function sliderField(cat, label, value, disabled) {
 // ---------------- sidebar list ----------------
 function entryCardHtml(r) {
   const isSuggested = r.status === 'suggested';
-  const avg = avgRating(r.id);
+  const avg = averageScores(reviewsFor(r.id));
   const count = reviewsFor(r.id).length;
   const fav = isFavorited(r.id);
   return `
@@ -395,7 +443,7 @@ function entryCardHtml(r) {
       <div class="addr">${escapeHtml(r.address || '')}</div>
       ${isSuggested
         ? `<div class="count-tag">Suggested by ${escapeHtml(addedByName(r))}</div>`
-        : (avg !== null ? meterHtml(avg) : '<div class="count-tag">No ratings yet</div>')}
+        : (avg ? (reviewsBurgerOnly ? meterHtml('Burger', avg.burger) : meterHtml('Total', avg.total) + averagesLineHtml(avg)) : '<div class="count-tag">No ratings yet</div>')}
       ${!isSuggested ? `<div class="entry-meta-row"><span class="count-tag">${count} review${count === 1 ? '' : 's'}</span></div>` : ''}
     </div>
   `;
@@ -446,8 +494,8 @@ function renderEntryList() {
 // ---------------- leaderboard ----------------
 function renderLeaderboard() {
   const ranked = restaurants
-    .map(r => ({ r, avg: avgRating(r.id), count: reviewsFor(r.id).length }))
-    .filter(x => x.avg !== null)
+    .map(r => ({ r, avg: averageScores(reviewsFor(r.id))?.[leaderboardScore], count: reviewsFor(r.id).length }))
+    .filter(x => x.avg !== undefined)
     .sort((a, b) => b.avg - a.avg);
 
   const restaurantsHtml = ranked.length ? ranked.map((x, i) => `
@@ -463,7 +511,7 @@ function renderLeaderboard() {
 
   const userStats = users.map(u => {
     const rs = reviews.filter(rv => rv.userId === u.id);
-    const avg = rs.length ? rs.reduce((s, r) => s + r.rating, 0) / rs.length : null;
+    const avg = averageScores(rs)?.[leaderboardScore];
     return { id: u.id, name: displayNameFor(u.id, u.email ? u.email.split('@')[0] : 'Someone'), count: rs.length, avg };
   }).filter(u => u.count > 0).sort((a, b) => b.count - a.count);
 
@@ -472,12 +520,12 @@ function renderLeaderboard() {
       <span class="lb-rank">${i + 1}</span>
       <div class="lb-main">
         <div class="lb-name">${escapeHtml(u.name)}</div>
-        <div class="lb-sub">${u.count} review${u.count === 1 ? '' : 's'} · Burger Score ${u.avg.toFixed(1)}</div>
+        <div class="lb-sub">${u.count} review${u.count === 1 ? '' : 's'} · Avg ${leaderboardScore} score ${u.avg.toFixed(1)}</div>
       </div>
     </li>
   `).join('') : `<div class="count-tag lb-empty">No reviews yet.</div>`;
 
-  leaderboardView.innerHTML = `
+  leaderboardLists.innerHTML = `
     <div class="lb-section">
       <h3 class="lb-heading">Top Burgers</h3>
       <ol class="lb-list">${restaurantsHtml}</ol>
@@ -488,7 +536,7 @@ function renderLeaderboard() {
     </div>
   `;
 
-  leaderboardView.querySelectorAll('[data-restaurant]').forEach(li => {
+  leaderboardLists.querySelectorAll('[data-restaurant]').forEach(li => {
     li.addEventListener('click', () => {
       const id = li.dataset.restaurant;
       openDetailPanel(id);
@@ -496,7 +544,7 @@ function renderLeaderboard() {
       closeSidebar();
     });
   });
-  leaderboardView.querySelectorAll('[data-user]').forEach(li => {
+  leaderboardLists.querySelectorAll('[data-user]').forEach(li => {
     li.addEventListener('click', () => {
       openUserProfilePanel(li.dataset.user);
       closeSidebar();
@@ -514,7 +562,7 @@ function openUserProfilePanel(userId) {
   const name = displayNameFor(userId, u && u.email ? u.email.split('@')[0] : 'Someone');
   const position = (u && u.clubPosition) || 'Member';
   const myReviews = reviews.filter(rv => rv.userId === userId);
-  const burgerScore = myReviews.length ? myReviews.reduce((s, r) => s + r.rating, 0) / myReviews.length : null;
+  const avg = averageScores(myReviews);
 
   panelBody.innerHTML = `
     <div class="panel-wrap">
@@ -524,8 +572,9 @@ function openUserProfilePanel(userId) {
 
       <div class="burger-score-box">
         <div>
-          <div class="bs-label">Burger Score</div>
-          <div class="bs-value">${burgerScore !== null ? burgerScore.toFixed(1) : '—'}${burgerScore !== null ? '<span class="meter-max">/10</span>' : ''}</div>
+          <div class="bs-label">Average total</div>
+          <div class="bs-value">${avg ? `${avg.total.toFixed(1)}<span class="meter-max">/10</span>` : '—'}</div>
+          ${avg ? averagesLineHtml(avg) : ''}
         </div>
         <div class="bs-count">${myReviews.length} review${myReviews.length === 1 ? '' : 's'}</div>
       </div>
@@ -541,11 +590,7 @@ function openUserProfilePanel(userId) {
                 <span class="who-name">${escapeHtml(restaurant ? restaurant.name : 'Unknown place')}</span>
                 <span>${rv.rating.toFixed(1)}/10</span>
               </div>
-              <div class="breakdown">
-                Burger ${Number(rv.burgerRating ?? rv.rating).toFixed(1)} ·
-                Sides/Drinks ${Number(rv.sidesRating ?? rv.rating).toFixed(1)} ·
-                Establishment ${Number(rv.establishmentRating ?? rv.rating).toFixed(1)}
-              </div>
+              ${reviewRatingsHtml(rv)}
               ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
             </div>
           `;
@@ -659,7 +704,7 @@ function buildPopupHtml(r) {
     `;
   }
   const rs = reviewsFor(r.id);
-  const avg = avgRating(r.id);
+  const avg = averageScores(rs);
   const rowsHtml = rs.length
     ? rs.map(rv => `<div class="popup-review-row">
         <span>${escapeHtml(displayNameFor(rv.userId, rv.userName))}</span>
@@ -670,7 +715,7 @@ function buildPopupHtml(r) {
     <div class="popup-title">${r.official ? '⭐ ' : ''}${escapeHtml(r.name)}</div>
     <div class="popup-addr">${escapeHtml(r.address || '')}</div>
     <div class="popup-addedby">Added by ${escapeHtml(addedByName(r))}</div>
-    ${avg !== null ? meterHtml(avg) : ''}
+    ${avg ? meterHtml('Total', avg.total) + averagesLineHtml(avg) : ''}
     <div class="popup-reviews">${rowsHtml}</div>
   `;
 }
@@ -775,6 +820,11 @@ function renderDetailPanel(restaurantId) {
         ${sliderField('burger', 'Burger', myReview?.burgerRating, isGuestUser)}
         ${sliderField('sides', 'Sides / Drinks', myReview?.sidesRating, isGuestUser)}
         ${sliderField('establishment', 'Establishment', myReview?.establishmentRating, isGuestUser)}
+        <div class="form-scores">
+          <div><span>Burger</span><span class="slider-num" id="form-burger"></span></div>
+          <div><span>${EXTRAS_LABEL}</span><span class="slider-num" id="form-extras"></span></div>
+          <div class="form-total"><span>Total</span><span class="slider-num" id="form-total"></span></div>
+        </div>
 
         <div class="field">
           <label>Notes (optional)</label>
@@ -805,6 +855,11 @@ function renderDetailPanel(restaurantId) {
   el('panel-close').addEventListener('click', closePanel);
   el('review-form').addEventListener('input', () => { form.edits++; });
 
+  const showScores = () => {
+    const scores = calcScores(form.ratings);
+    ['burger', 'extras', 'total'].forEach(key => { el(`form-${key}`).textContent = scores[key].toFixed(1); });
+  };
+  showScores();
   ['burger', 'sides', 'establishment'].forEach(cat => {
     const input = document.querySelector(`input[data-cat="${cat}"]`);
     const readout = document.querySelector(`.slider-num[data-cat="${cat}"]`);
@@ -812,6 +867,7 @@ function renderDetailPanel(restaurantId) {
       const val = parseFloat(input.value);
       form.ratings[cat] = val;
       readout.textContent = val.toFixed(1);
+      showScores();
     });
   });
 
@@ -909,10 +965,10 @@ function renderDetailHead(r) {
 
 function renderDetailReviews(r) {
   const rs = reviewsFor(r.id);
-  const avg = avgRating(r.id);
+  const avg = averageScores(rs);
   const hasMyReview = !!myReviewFor(r.id);
   el('detail-reviews').innerHTML = `
-    ${avg !== null ? meterHtml(avg) : '<div class="count-tag">No ratings yet — be the first</div>'}
+    ${avg ? allMetersHtml(avg) : '<div class="count-tag">No ratings yet — be the first</div>'}
     <div class="review-list">
       ${rs.map(rv => `
         <div class="review-item">
@@ -920,11 +976,7 @@ function renderDetailReviews(r) {
             <span class="who-name">${escapeHtml(displayNameFor(rv.userId, rv.userName))}${positionFor(rv.userId) ? ` <span class="who-badge">${escapeHtml(positionFor(rv.userId))}</span>` : ''}</span>
             <span>${rv.rating.toFixed(1)}/10</span>
           </div>
-          <div class="breakdown">
-            Burger ${Number(rv.burgerRating ?? rv.rating).toFixed(1)} ·
-            Sides/Drinks ${Number(rv.sidesRating ?? rv.rating).toFixed(1)} ·
-            Establishment ${Number(rv.establishmentRating ?? rv.rating).toFixed(1)}
-          </div>
+          ${reviewRatingsHtml(rv)}
           ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
         </div>
       `).join('')}
@@ -947,7 +999,7 @@ async function saveReview(form) {
     burgerRating: ratings.burger,
     sidesRating: ratings.sides,
     establishmentRating: ratings.establishment,
-    rating: Math.round((ratings.burger + ratings.sides + ratings.establishment) / 3 * 10) / 10,
+    rating: Math.round(calcScores(ratings).total * 10) / 10,
     comment: el('review-comment').value.trim(),
     updatedAt: serverTimestamp()
   };
@@ -1250,11 +1302,7 @@ function openAccountPanel() {
                 <span>${escapeHtml(restaurant ? restaurant.name : 'Unknown place')}</span>
                 <span>${rv.rating.toFixed(1)}/10</span>
               </div>
-              <div class="breakdown">
-                Burger ${Number(rv.burgerRating ?? rv.rating).toFixed(1)} ·
-                Sides/Drinks ${Number(rv.sidesRating ?? rv.rating).toFixed(1)} ·
-                Establishment ${Number(rv.establishmentRating ?? rv.rating).toFixed(1)}
-              </div>
+              ${reviewRatingsHtml(rv)}
               ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
               <div class="my-review-actions">
                 <button class="btn ghost-panel small" data-goto="${rv.restaurantId}">Edit</button>
