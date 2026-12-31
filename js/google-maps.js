@@ -1,5 +1,5 @@
-// Everything that talks to Google Maps directly: loading it, place search,
-// and address lookup. The map and pins themselves are drawn in app.js.
+// Everything that talks to Google Maps directly: loading it and searching
+// for places. The map and pins themselves are drawn in app.js.
 import { GOOGLE_MAPS_API_KEY } from './maps-config.js';
 
 // Greater NYC metro area (all five boroughs + nearby NJ/LI)
@@ -53,16 +53,4 @@ export async function searchPlaces(input) {
       };
     }
   }));
-}
-
-// For addresses typed by hand. Returns { lat, lng, placeId }, or null if there's no match.
-export async function findAddress(address) {
-  const maps = await loadGoogleMaps();
-  const { Place } = await maps.importLibrary('places');
-  const { places } = await Place.searchByText({
-    textQuery: address, fields: ['location'], locationBias: NYC_BOUNDS, maxResultCount: 1
-  });
-  if (!places.length) return null;
-  const { location, id } = places[0];
-  return { lat: location.lat(), lng: location.lng(), placeId: id };
 }

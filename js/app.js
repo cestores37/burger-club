@@ -1,6 +1,6 @@
 import { firebaseConfig, ADMIN_EMAILS } from './firebase-config.js';
 import { GOOGLE_MAP_ID } from './maps-config.js';
-import { loadGoogleMaps, searchPlaces, findAddress } from './google-maps.js';
+import { loadGoogleMaps, searchPlaces } from './google-maps.js';
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
@@ -905,41 +905,45 @@ function openPlaceFormPanel(mode, prefill) {
     <div class="panel-wrap">
       <button class="close-x" id="panel-close">&times;</button>
       <h2>${isSuggest ? 'Suggest Club Meeting Location' : 'Add a place'}</h2>
-      <div class="sub">${isSuggest ? "Know a great spot for our next meetup? Search for it below." : "Start typing — pick a match and the address fills in automatically."}</div>
-      <div class="field" style="position:relative;">
-        <label>Search</label>
-        <input type="text" id="place-search" placeholder="e.g. Big Al's Burgers" autocomplete="off" value="${escapeHtml((prefill && prefill.search) || '')}">
+      <div class="sub">${isSuggest ? "Know a great spot for our next meetup? Search for it and pick it from the list." : "Search for it and pick it from the list."}</div>
+      <div class="field">
+        <label for="place-search">Search</label>
+        <input type="text" id="place-search" placeholder="Burger spot or address" autocomplete="off" value="${escapeHtml((prefill && prefill.search) || '')}">
         <div id="place-suggestions" class="suggestions hidden"></div>
       </div>
-      <div class="field">
-        <label>Name</label>
-        <input type="text" id="new-name" placeholder="e.g. Big Al's Burgers" value="${escapeHtml((prefill && prefill.name) || '')}">
-      </div>
-      <div class="field">
-        <label>Address</label>
-        <input type="text" id="new-address" placeholder="123 Main St, Brooklyn, NY" value="${escapeHtml((prefill && prefill.address) || '')}">
-      </div>
-      ${isSuggest ? `
+      <div id="place-details"${selectedPlace ? '' : ' class="hidden"'}>
         <div class="field">
-          <label>Notes (optional)</label>
-          <textarea id="new-notes" placeholder="Why here? Good for groups, happy hour, etc.">${escapeHtml((prefill && prefill.notes) || '')}</textarea>
+          <label for="new-name">Name</label>
+          <input type="text" id="new-name" value="${escapeHtml((prefill && prefill.name) || '')}">
         </div>
-      ` : ''}
-      <div class="panel-actions">
-        <button class="btn" id="geocode-save-btn">${isSuggest ? 'Submit Location' : 'Save place'}</button>
+        <div class="field">
+          <label for="new-address">Address</label>
+          <input type="text" id="new-address" readonly value="${escapeHtml((prefill && prefill.address) || '')}">
+        </div>
+        ${isSuggest ? `
+          <div class="field">
+            <label for="new-notes">Notes (optional)</label>
+            <textarea id="new-notes" placeholder="Why here? Good for groups, happy hour, etc.">${escapeHtml((prefill && prefill.notes) || '')}</textarea>
+          </div>
+        ` : ''}
+        <div class="panel-actions">
+          <button class="btn" id="save-place-btn">${isSuggest ? 'Submit Location' : 'Save place'}</button>
+        </div>
       </div>
       <div class="error-msg" id="add-error"></div>
     </div>
   `;
   panelOverlay.classList.add('open');
   el('panel-close').addEventListener('click', closePanel);
-  el('geocode-save-btn').addEventListener('click', handleAddEntry);
+  el('save-place-btn').addEventListener('click', handleAddEntry);
 
   const searchInput = el('place-search');
   const suggestionsBox = el('place-suggestions');
 
   searchInput.addEventListener('input', () => {
     selectedPlace = null;
+    el('place-details').classList.add('hidden');
+    el('add-error').textContent = '';
     searchRequestSeq++; // ignore results still on their way for the old text
     const q = searchInput.value.trim();
     clearTimeout(searchDebounceId);
@@ -973,7 +977,7 @@ async function runPlaceSearch(q, suggestionsBox) {
     const places = await searchPlaces(q);
     if (seq !== searchRequestSeq) return; // a newer search superseded this one
     if (!places.length) {
-      suggestionsBox.innerHTML = `<div class="suggestion-item muted">No matches — you can still fill in the fields manually below.</div>`;
+      suggestionsBox.innerHTML = `<div class="suggestion-item muted">No matches in the NYC area. Check the spelling, or try the street address.</div>`;
       suggestionsBox.classList.remove('hidden');
       return;
     }
@@ -988,41 +992,41 @@ async function runPlaceSearch(q, suggestionsBox) {
   } catch (err) {
     console.error(err);
     if (seq !== searchRequestSeq) return;
-    suggestionsBox.innerHTML = `<div class="suggestion-item muted">Search failed — you can still fill in the fields manually below.</div>`;
+    suggestionsBox.innerHTML = `<div class="suggestion-item muted">Search isn't working right now. Try again in a moment.</div>`;
     suggestionsBox.classList.remove('hidden');
   }
 }
 
 async function pickPlace(place, suggestionsBox) {
   const seq = ++searchRequestSeq;
-  const addressInput = el('new-address');
-  const saveBtn = el('geocode-save-btn');
-  el('place-search').value = place.name;
-  el('new-name').value = place.name;
-  addressInput.value = place.address;
+  const searchInput = el('place-search');
+  const errBox = el('add-error');
+  searchInput.value = place.name;
+  errBox.textContent = '';
   suggestionsBox.classList.add('hidden');
-  saveBtn.disabled = true; // until the full address and coordinates arrive
   try {
     const { address, ...location } = await place.getDetails();
-    if (seq !== searchRequestSeq || !addressInput.isConnected) return; // moved on to another search or closed the form
-    addressInput.value = address || place.address;
+    if (seq !== searchRequestSeq || !searchInput.isConnected) return; // moved on to another search or closed the form
     selectedPlace = location;
+    el('new-name').value = place.name;
+    el('new-address').value = address || place.address;
+    el('place-details').classList.remove('hidden');
   } catch (err) {
-    console.error(err); // saving will look the address up instead
-  } finally {
-    saveBtn.disabled = false;
+    console.error(err);
+    if (seq !== searchRequestSeq || !searchInput.isConnected) return;
+    errBox.textContent = "Couldn't load that place — search for it again.";
   }
 }
 
 async function handleAddEntry() {
   const isSuggest = placeFormMode === 'suggest';
-  const defaultLabel = isSuggest ? 'Submit Location' : 'Save place';
   const name = el('new-name').value.trim();
   const address = el('new-address').value.trim();
   const notes = isSuggest ? (el('new-notes')?.value.trim() || '') : '';
   const errBox = el('add-error');
   errBox.textContent = '';
-  if (!name || !address) { errBox.textContent = 'Fill in both the name and address.'; return; }
+  if (!selectedPlace) { errBox.textContent = 'Search for a place and pick it from the list first.'; return; }
+  if (!name) { errBox.textContent = 'Give the place a name.'; return; }
 
   // Duplicate check against everything already on the list (reviewed or suggested).
   const nameKey = name.trim().toLowerCase();
@@ -1036,27 +1040,16 @@ async function handleAddEntry() {
     return;
   }
 
-  const btn = el('geocode-save-btn');
+  const btn = el('save-place-btn');
   btn.disabled = true;
 
   try {
-    let location = selectedPlace;
-    if (!location) {
-      // Manual entry (no suggestion picked) — look up the typed address.
-      btn.textContent = 'Looking up address...';
-      location = await findAddress(address);
-      if (!location) {
-        errBox.textContent = "Couldn't find that address — try adding city/state, or check spelling.";
-        btn.disabled = false; btn.textContent = defaultLabel;
-        return;
-      }
-    }
     const payload = {
       name,
       address,
-      lat: location.lat,
-      lng: location.lng,
-      placeId: location.placeId,
+      lat: selectedPlace.lat,
+      lng: selectedPlace.lng,
+      placeId: selectedPlace.placeId,
       addedBy: currentUser.email,
       addedByUid: currentUser.uid,
       createdAt: serverTimestamp()
@@ -1073,7 +1066,7 @@ async function handleAddEntry() {
   } catch (err) {
     console.error(err);
     errBox.textContent = "Something went wrong saving that place. Try again.";
-    btn.disabled = false; btn.textContent = defaultLabel;
+    btn.disabled = false;
   }
 }
 

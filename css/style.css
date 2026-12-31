@@ -739,15 +739,11 @@ button {
   color: var(--ink);
 }
 .field textarea { resize: vertical; min-height: 60px; }
+.field input[readonly] { background: var(--paper-dim); cursor: default; }
 .field textarea:disabled { opacity: 0.55; cursor: not-allowed; }
 .slider-row input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .suggestions {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 20;
   background: var(--white);
   border: 1px solid var(--ink);
   border-radius: 8px;

@@ -94,8 +94,8 @@ python3 -m http.server 8000
 4. Give it a minute — your site will be live at
    `https://YOUR_USERNAME.github.io/YOUR_REPO/`.
 
-You're set. Log in as admin, click **+ Add a place**, type in an address
-(Google looks it up automatically), and it'll drop a pin.
+You're set. Log in as admin, click **+ Add a location**, search for a
+burger spot and pick it from the list, and it'll drop a pin.
 Everyone else logs in, clicks a pin or a card in the sidebar, and leaves
 their rating.
 
@@ -111,7 +111,7 @@ their rating.
     so re-rating a place just overwrites your own review.
 - **Map**: Google Maps JavaScript API, with the key in `js/maps-config.js`.
 - **Search and addresses**: Google Places API (New) suggests places as you
-  type and turns addresses into map coordinates (`js/google-maps.js`).
+  type and supplies the address and map coordinates (`js/google-maps.js`).
 
 ## Extending it later
 
