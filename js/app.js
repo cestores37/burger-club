@@ -375,7 +375,12 @@ function reviewsFor(restaurantId) {
 }
 // People rate three things: burger, sides/drinks and establishment. Those make three
 // scores: burger, extras (the average of the other two) and total (the average of all three).
-const EXTRAS_LABEL = 'Sides &amp; Establishment';
+const BURGER_LABEL = 'Burger Only';
+const EXTRAS_LABEL = 'Sides/Drink &amp; Establishment';
+// Averages like 9.45 are stored a hair low, so plain toFixed(1) would show 9.4, not 9.5.
+function oneDecimal(n) {
+  return (Math.round((n + 1e-9) * 10) / 10).toFixed(1);
+}
 function calcScores({ burger, sides, establishment }) {
   return { burger, extras: (sides + establishment) / 2, total: (burger + sides + establishment) / 3 };
 }
@@ -397,7 +402,7 @@ function averageScores(rs) {
   };
 }
 function averagesLineHtml({ burger, extras }) {
-  return `<div class="breakdown">Burger ${burger.toFixed(1)} · ${EXTRAS_LABEL} ${extras.toFixed(1)}</div>`;
+  return `<div class="breakdown"><div>${BURGER_LABEL} ${oneDecimal(burger)}</div><div>${EXTRAS_LABEL} ${oneDecimal(extras)}</div></div>`;
 }
 function reviewRatingsHtml(rv) {
   const { burger, sides, establishment } = ratingsOf(rv);
@@ -408,11 +413,11 @@ function meterHtml(label, rating) {
   return `<div class="meter-label">${label}</div>
   <div class="meter-row">
     <div class="burger-meter" style="--pct:${pct}%"></div>
-    <div class="meter-num">${rating.toFixed(1)}<span class="meter-max">/10</span></div>
+    <div class="meter-num">${oneDecimal(rating)}<span class="meter-max">/10</span></div>
   </div>`;
 }
 function allMetersHtml(scores) {
-  return meterHtml('Burger', scores.burger) + meterHtml(EXTRAS_LABEL, scores.extras) + meterHtml('Total', scores.total);
+  return meterHtml(BURGER_LABEL, scores.burger) + meterHtml(EXTRAS_LABEL, scores.extras) + meterHtml('Total', scores.total);
 }
 function escapeHtml(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -443,7 +448,7 @@ function entryCardHtml(r) {
       <div class="addr">${escapeHtml(r.address || '')}</div>
       ${isSuggested
         ? `<div class="count-tag">Suggested by ${escapeHtml(addedByName(r))}</div>`
-        : (avg ? (reviewsBurgerOnly ? meterHtml('Burger', avg.burger) : meterHtml('Total', avg.total) + averagesLineHtml(avg)) : '<div class="count-tag">No ratings yet</div>')}
+        : (avg ? (reviewsBurgerOnly ? meterHtml(BURGER_LABEL, avg.burger) : meterHtml('Total', avg.total) + averagesLineHtml(avg)) : '<div class="count-tag">No ratings yet</div>')}
       ${!isSuggested ? `<div class="entry-meta-row"><span class="count-tag">${count} review${count === 1 ? '' : 's'}</span></div>` : ''}
     </div>
   `;
@@ -505,7 +510,7 @@ function renderLeaderboard() {
         <div class="lb-name">${escapeHtml(x.r.name)}</div>
         <div class="lb-sub">${x.count} review${x.count === 1 ? '' : 's'}</div>
       </div>
-      <span class="lb-score">${x.avg.toFixed(1)}</span>
+      <span class="lb-score">${oneDecimal(x.avg)}</span>
     </li>
   `).join('') : `<div class="count-tag lb-empty">No rated places yet.</div>`;
 
@@ -520,7 +525,7 @@ function renderLeaderboard() {
       <span class="lb-rank">${i + 1}</span>
       <div class="lb-main">
         <div class="lb-name">${escapeHtml(u.name)}</div>
-        <div class="lb-sub">${u.count} review${u.count === 1 ? '' : 's'} · Avg ${leaderboardScore} score ${u.avg.toFixed(1)}</div>
+        <div class="lb-sub">${u.count} review${u.count === 1 ? '' : 's'} · Avg ${leaderboardScore} score ${oneDecimal(u.avg)}</div>
       </div>
     </li>
   `).join('') : `<div class="count-tag lb-empty">No reviews yet.</div>`;
@@ -573,7 +578,7 @@ function openUserProfilePanel(userId) {
       <div class="burger-score-box">
         <div>
           <div class="bs-label">Average total</div>
-          <div class="bs-value">${avg ? `${avg.total.toFixed(1)}<span class="meter-max">/10</span>` : '—'}</div>
+          <div class="bs-value">${avg ? `${oneDecimal(avg.total)}<span class="meter-max">/10</span>` : '—'}</div>
           ${avg ? averagesLineHtml(avg) : ''}
         </div>
         <div class="bs-count">${myReviews.length} review${myReviews.length === 1 ? '' : 's'}</div>
@@ -821,7 +826,7 @@ function renderDetailPanel(restaurantId) {
         ${sliderField('sides', 'Sides / Drinks', myReview?.sidesRating, isGuestUser)}
         ${sliderField('establishment', 'Establishment', myReview?.establishmentRating, isGuestUser)}
         <div class="form-scores">
-          <div><span>Burger</span><span class="slider-num" id="form-burger"></span></div>
+          <div><span>${BURGER_LABEL}</span><span class="slider-num" id="form-burger"></span></div>
           <div><span>${EXTRAS_LABEL}</span><span class="slider-num" id="form-extras"></span></div>
           <div class="form-total"><span>Total</span><span class="slider-num" id="form-total"></span></div>
         </div>
@@ -857,7 +862,7 @@ function renderDetailPanel(restaurantId) {
 
   const showScores = () => {
     const scores = calcScores(form.ratings);
-    ['burger', 'extras', 'total'].forEach(key => { el(`form-${key}`).textContent = scores[key].toFixed(1); });
+    ['burger', 'extras', 'total'].forEach(key => { el(`form-${key}`).textContent = oneDecimal(scores[key]); });
   };
   showScores();
   ['burger', 'sides', 'establishment'].forEach(cat => {
@@ -999,7 +1004,7 @@ async function saveReview(form) {
     burgerRating: ratings.burger,
     sidesRating: ratings.sides,
     establishmentRating: ratings.establishment,
-    rating: Math.round(calcScores(ratings).total * 10) / 10,
+    rating: Number(oneDecimal(calcScores(ratings).total)),
     comment: el('review-comment').value.trim(),
     updatedAt: serverTimestamp()
   };
