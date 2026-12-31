@@ -275,8 +275,8 @@ function subscribeData() {
 }
 
 function refreshOpenPanel() {
-  if (panelMode === 'detail' && activeRestaurantId) renderDetailPanel(activeRestaurantId);
-  if (panelMode === 'account') openAccountPanel();
+  if (panelMode === 'detail' && activeRestaurantId) updateDetailPanel(activeRestaurantId);
+  if (panelMode === 'account') refreshAccountPanel();
   if (panelMode === 'user' && activeUserId) openUserProfilePanel(activeUserId);
 }
 
@@ -732,81 +732,146 @@ function renderSuggestionPanel(r, restaurantId) {
   }
 }
 
+// The review form in the open detail panel. Other members' saves arrive live, so
+// this tracks what the form was filled from and whether it has unsaved changes.
+let reviewForm = null; // {restaurantId, ratings, loadedFrom, edits}
+
+function myReviewFor(restaurantId) {
+  return reviewsFor(restaurantId).find(rv => rv.userId === currentUser?.uid);
+}
+function reviewFingerprint(rv) {
+  return rv ? JSON.stringify([rv.burgerRating, rv.sidesRating, rv.establishmentRating, rv.comment || '']) : '';
+}
+
+// Draws the whole panel, including a fresh review form.
 function renderDetailPanel(restaurantId) {
+  reviewForm = null;
   const r = restaurants.find(x => x.id === restaurantId);
   if (!r) { closePanel(); return; }
   if (r.status === 'suggested') { renderSuggestionPanel(r, restaurantId); return; }
-  setOfficialStamp(!!r.official);
-  const rs = reviewsFor(restaurantId);
-  const myReview = rs.find(rv => rv.userId === currentUser?.uid);
-  const avg = avgRating(restaurantId);
+  const myReview = myReviewFor(restaurantId);
 
   panelBody.innerHTML = `
     <div class="panel-wrap">
       <button class="close-x" id="panel-close">&times;</button>
-      <h2 id="name-display">${r.official ? '⭐ ' : ''}${escapeHtml(r.name)}${isAdmin ? ' <button class="edit-name-btn" id="edit-name-btn" title="Edit name">✏️</button>' : ''}</h2>
-      <div class="sub">${escapeHtml(r.address || '')} · Added by ${escapeHtml(addedByName(r))}</div>
-      <div class="detail-toolbar">
-        <button class="fav-btn${isFavorited(restaurantId) ? ' active' : ''}" id="fav-toggle-btn" title="${isFavorited(restaurantId) ? 'Remove from favorites' : 'Add to favorites'}">${isFavorited(restaurantId) ? '❤️ Favorited' : '🤍 Favorite'}</button>
-        ${isAdmin ? `<button class="official-toggle-btn${r.official ? ' active' : ''}" id="official-toggle-btn">${r.official ? '⭐ Official' : '☆ Mark Official'}</button>` : ''}
-      </div>
-      ${avg !== null ? meterHtml(avg) : '<div class="count-tag">No ratings yet — be the first</div>'}
-
-      <div class="review-list">
-        ${rs.map(rv => `
-          <div class="review-item">
-            <div class="who">
-              <span class="who-name">${escapeHtml(displayNameFor(rv.userId, rv.userName))}${positionFor(rv.userId) ? ` <span class="who-badge">${escapeHtml(positionFor(rv.userId))}</span>` : ''}</span>
-              <span>${rv.rating.toFixed(1)}/10</span>
-            </div>
-            <div class="breakdown">
-              Burger ${Number(rv.burgerRating ?? rv.rating).toFixed(1)} ·
-              Sides/Drinks ${Number(rv.sidesRating ?? rv.rating).toFixed(1)} ·
-              Establishment ${Number(rv.establishmentRating ?? rv.rating).toFixed(1)}
-            </div>
-            ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
-          </div>
-        `).join('') || ''}
-      </div>
+      <div id="detail-head"></div>
+      <div id="detail-reviews"></div>
 
       <hr style="border:none;border-top:1px dashed var(--line);margin:18px 0;">
 
-      ${sliderField('burger', 'Burger', myReview?.burgerRating, isGuestUser)}
-      ${sliderField('sides', 'Sides / Drinks', myReview?.sidesRating, isGuestUser)}
-      ${sliderField('establishment', 'Establishment', myReview?.establishmentRating, isGuestUser)}
+      <div id="review-form">
+        ${sliderField('burger', 'Burger', myReview?.burgerRating, isGuestUser)}
+        ${sliderField('sides', 'Sides / Drinks', myReview?.sidesRating, isGuestUser)}
+        ${sliderField('establishment', 'Establishment', myReview?.establishmentRating, isGuestUser)}
 
-      <div class="field">
-        <label>Notes (optional)</label>
-        <textarea id="review-comment" placeholder="What'd you get, how was it..."${isGuestUser ? ' disabled' : ''}>${escapeHtml(myReview?.comment || '')}</textarea>
+        <div class="field">
+          <label>Notes (optional)</label>
+          <textarea id="review-comment" placeholder="What'd you get, how was it..."${isGuestUser ? ' disabled' : ''}>${escapeHtml(myReview?.comment || '')}</textarea>
+        </div>
       </div>
       <div class="panel-actions">
-        <button class="btn" id="save-review-btn">${myReview ? 'Update your review' : 'Save your review'}</button>
-        ${myReview ? '<button class="btn red small" id="delete-review-btn">Delete</button>' : ''}
+        <button class="btn" id="save-review-btn"></button>
+        <button class="btn red small" id="delete-review-btn">Delete</button>
         ${isAdmin ? '<button class="btn ghost-panel small" id="delete-entry-btn" title="Remove this place entirely">Remove place</button>' : ''}
       </div>
       <div class="error-msg" id="review-error"></div>
     </div>
   `;
 
-  const selectedRatings = {
-    burger: myReview?.burgerRating ?? 5.0,
-    sides: myReview?.sidesRating ?? 5.0,
-    establishment: myReview?.establishmentRating ?? 5.0
+  reviewForm = {
+    restaurantId,
+    ratings: {
+      burger: myReview?.burgerRating ?? 5.0,
+      sides: myReview?.sidesRating ?? 5.0,
+      establishment: myReview?.establishmentRating ?? 5.0
+    },
+    loadedFrom: reviewFingerprint(myReview),
+    edits: 0
   };
+  const form = reviewForm;
 
   el('panel-close').addEventListener('click', closePanel);
+  el('review-form').addEventListener('input', () => { form.edits++; });
 
-  el('fav-toggle-btn').addEventListener('click', () => { if (isGuestUser) { showGuestRestrictedNotice(); return; } toggleFavorite(restaurantId); });
+  ['burger', 'sides', 'establishment'].forEach(cat => {
+    const input = document.querySelector(`input[data-cat="${cat}"]`);
+    const readout = document.querySelector(`.slider-num[data-cat="${cat}"]`);
+    input.addEventListener('input', () => {
+      const val = parseFloat(input.value);
+      form.ratings[cat] = val;
+      readout.textContent = val.toFixed(1);
+    });
+  });
+
+  el('save-review-btn').addEventListener('click', () => saveReview(form));
+
+  el('delete-review-btn').addEventListener('click', async () => {
+    form.edits = 0; // the form resets once the review is gone
+    await deleteDoc(doc(db, 'reviews', `${restaurantId}_${currentUser.uid}`));
+  });
+
+  el('delete-entry-btn')?.addEventListener('click', async () => {
+    const name = restaurants.find(x => x.id === restaurantId)?.name || 'this place';
+    if (!confirm(`Remove "${name}" and all its reviews? This can't be undone.`)) return;
+    const btn = el('delete-entry-btn');
+    const errBox = el('review-error');
+    btn.disabled = true;
+    btn.textContent = 'Removing...';
+    try {
+      await Promise.all(reviewsFor(restaurantId).map(rv => deleteDoc(doc(db, 'reviews', rv.id))));
+      await deleteDoc(doc(db, 'restaurants', restaurantId));
+      closePanel();
+    } catch (err) {
+      errBox.textContent = "Couldn't remove this place — check your connection and try again.";
+      btn.disabled = false;
+      btn.textContent = 'Remove place';
+    }
+  });
+
+  renderDetailHead(r);
+  renderDetailReviews(r);
+}
+
+// Called when anyone's data changes. Leaves the review form alone, so nobody
+// loses what they're writing when someone else saves.
+function updateDetailPanel(restaurantId) {
+  const r = restaurants.find(x => x.id === restaurantId);
+  const formIsOpen = reviewForm?.restaurantId === restaurantId && el('review-form');
+  const savedElsewhere = formIsOpen && !reviewForm.edits
+    && reviewForm.loadedFrom !== reviewFingerprint(myReviewFor(restaurantId));
+  if (!r || r.status === 'suggested' || !formIsOpen || savedElsewhere) {
+    renderDetailPanel(restaurantId);
+    return;
+  }
+  // Keep the form at the same spot on screen as the list above it grows.
+  const before = el('review-form').getBoundingClientRect().top;
+  if (!el('name-edit-row')) renderDetailHead(r);
+  renderDetailReviews(r);
+  panelBody.scrollTop += el('review-form').getBoundingClientRect().top - before;
+}
+
+function renderDetailHead(r) {
+  const fav = isFavorited(r.id);
+  setOfficialStamp(!!r.official);
+  el('detail-head').innerHTML = `
+    <h2 id="name-display">${r.official ? '⭐ ' : ''}${escapeHtml(r.name)}${isAdmin ? ' <button class="edit-name-btn" id="edit-name-btn" title="Edit name">✏️</button>' : ''}</h2>
+    <div class="sub">${escapeHtml(r.address || '')} · Added by ${escapeHtml(addedByName(r))}</div>
+    <div class="detail-toolbar">
+      <button class="fav-btn${fav ? ' active' : ''}" id="fav-toggle-btn" title="${fav ? 'Remove from favorites' : 'Add to favorites'}">${fav ? '❤️ Favorited' : '🤍 Favorite'}</button>
+      ${isAdmin ? `<button class="official-toggle-btn${r.official ? ' active' : ''}" id="official-toggle-btn">${r.official ? '⭐ Official' : '☆ Mark Official'}</button>` : ''}
+    </div>
+  `;
+
+  el('fav-toggle-btn').addEventListener('click', () => { if (isGuestUser) { showGuestRestrictedNotice(); return; } toggleFavorite(r.id); });
 
   el('official-toggle-btn')?.addEventListener('click', async () => {
     try {
-      await updateDoc(doc(db, 'restaurants', restaurantId), { official: !r.official });
+      await updateDoc(doc(db, 'restaurants', r.id), { official: !r.official });
     } catch (err) { /* non-critical */ }
   });
 
   el('edit-name-btn')?.addEventListener('click', () => {
-    const nameDisplay = el('name-display');
-    nameDisplay.outerHTML = `
+    el('name-display').outerHTML = `
       <div class="name-edit-row" id="name-edit-row">
         <input type="text" id="edit-name-input" value="${escapeHtml(r.name)}">
         <button class="btn small" id="save-name-btn">Save</button>
@@ -815,75 +880,72 @@ function renderDetailPanel(restaurantId) {
     `;
     el('edit-name-input').focus();
     el('edit-name-input').select();
-    el('cancel-name-btn').addEventListener('click', () => renderDetailPanel(restaurantId));
+    const finish = () => renderDetailHead(restaurants.find(x => x.id === r.id) || r);
+    el('cancel-name-btn').addEventListener('click', finish);
     el('save-name-btn').addEventListener('click', async () => {
       const newName = el('edit-name-input').value.trim();
       if (!newName) return;
-      await updateDoc(doc(db, 'restaurants', restaurantId), { name: newName });
+      await updateDoc(doc(db, 'restaurants', r.id), { name: newName });
+      if (activeRestaurantId === r.id && el('name-edit-row')) finish();
     });
     el('edit-name-input').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') el('save-name-btn').click();
-      if (e.key === 'Escape') renderDetailPanel(restaurantId);
+      if (e.key === 'Escape') finish();
     });
   });
+}
 
-  ['burger', 'sides', 'establishment'].forEach(cat => {
-    const input = document.querySelector(`input[data-cat="${cat}"]`);
-    const readout = document.querySelector(`.slider-num[data-cat="${cat}"]`);
-    input.addEventListener('input', () => {
-      const val = parseFloat(input.value);
-      selectedRatings[cat] = val;
-      readout.textContent = val.toFixed(1);
-    });
-  });
+function renderDetailReviews(r) {
+  const rs = reviewsFor(r.id);
+  const avg = avgRating(r.id);
+  const hasMyReview = !!myReviewFor(r.id);
+  el('detail-reviews').innerHTML = `
+    ${avg !== null ? meterHtml(avg) : '<div class="count-tag">No ratings yet — be the first</div>'}
+    <div class="review-list">
+      ${rs.map(rv => `
+        <div class="review-item">
+          <div class="who">
+            <span class="who-name">${escapeHtml(displayNameFor(rv.userId, rv.userName))}${positionFor(rv.userId) ? ` <span class="who-badge">${escapeHtml(positionFor(rv.userId))}</span>` : ''}</span>
+            <span>${rv.rating.toFixed(1)}/10</span>
+          </div>
+          <div class="breakdown">
+            Burger ${Number(rv.burgerRating ?? rv.rating).toFixed(1)} ·
+            Sides/Drinks ${Number(rv.sidesRating ?? rv.rating).toFixed(1)} ·
+            Establishment ${Number(rv.establishmentRating ?? rv.rating).toFixed(1)}
+          </div>
+          ${rv.comment ? `<div class="comment">${escapeHtml(rv.comment)}</div>` : ''}
+        </div>
+      `).join('')}
+    </div>
+  `;
+  el('save-review-btn').textContent = hasMyReview ? 'Update your review' : 'Save your review';
+  el('delete-review-btn').classList.toggle('hidden', !hasMyReview);
+}
 
-  el('save-review-btn').addEventListener('click', async () => {
-    if (isGuestUser) { showGuestRestrictedNotice(); return; }
-    const errBox = el('review-error');
-    errBox.textContent = '';
-    const comment = el('review-comment').value.trim();
-    const overall = (selectedRatings.burger + selectedRatings.sides + selectedRatings.establishment) / 3;
-    const reviewId = `${restaurantId}_${currentUser.uid}`;
-    try {
-      await setDoc(doc(db, 'reviews', reviewId), {
-        restaurantId,
-        userId: currentUser.uid,
-        userName: displayNameFor(currentUser.uid, currentUser.email.split('@')[0]),
-        burgerRating: selectedRatings.burger,
-        sidesRating: selectedRatings.sides,
-        establishmentRating: selectedRatings.establishment,
-        rating: Math.round(overall * 10) / 10,
-        comment,
-        updatedAt: serverTimestamp()
-      });
-    } catch (err) {
-      errBox.textContent = "Couldn't save — check your connection and try again.";
-    }
-  });
-
-  if (myReview) {
-    el('delete-review-btn')?.addEventListener('click', async () => {
-      await deleteDoc(doc(db, 'reviews', `${restaurantId}_${currentUser.uid}`));
-    });
-  }
-
-  if (isAdmin) {
-    el('delete-entry-btn')?.addEventListener('click', async () => {
-      if (!confirm(`Remove "${r.name}" and all its reviews? This can't be undone.`)) return;
-      const btn = el('delete-entry-btn');
-      const errBox = el('review-error');
-      btn.disabled = true;
-      btn.textContent = 'Removing...';
-      try {
-        await Promise.all(rs.map(rv => deleteDoc(doc(db, 'reviews', rv.id))));
-        await deleteDoc(doc(db, 'restaurants', restaurantId));
-        closePanel();
-      } catch (err) {
-        errBox.textContent = "Couldn't remove this place — check your connection and try again.";
-        btn.disabled = false;
-        btn.textContent = 'Remove place';
-      }
-    });
+async function saveReview(form) {
+  if (isGuestUser) { showGuestRestrictedNotice(); return; }
+  const { restaurantId, ratings } = form;
+  const errBox = el('review-error');
+  errBox.textContent = '';
+  const editsAtSave = form.edits;
+  const review = {
+    restaurantId,
+    userId: currentUser.uid,
+    userName: displayNameFor(currentUser.uid, currentUser.email.split('@')[0]),
+    burgerRating: ratings.burger,
+    sidesRating: ratings.sides,
+    establishmentRating: ratings.establishment,
+    rating: Math.round((ratings.burger + ratings.sides + ratings.establishment) / 3 * 10) / 10,
+    comment: el('review-comment').value.trim(),
+    updatedAt: serverTimestamp()
+  };
+  form.edits++; // protect the form until the save is confirmed
+  try {
+    await setDoc(doc(db, 'reviews', `${restaurantId}_${currentUser.uid}`), review);
+    form.loadedFrom = reviewFingerprint(review);
+    if (form.edits === editsAtSave + 1) form.edits = 0; // nothing typed since
+  } catch (err) {
+    errBox.textContent = "Couldn't save — check your connection and try again.";
   }
 }
 
@@ -1100,6 +1162,23 @@ function showDuplicateNotice(mode, prefill) {
 }
 
 // ---------------- panel: account ----------------
+// Redraws the account panel, keeping a display name that's still being typed.
+function refreshAccountPanel() {
+  const old = el('display-name-input');
+  const typed = old && old.value !== old.defaultValue ? old.value : null;
+  const focused = old && document.activeElement === old;
+  const caret = focused ? [old.selectionStart, old.selectionEnd] : null;
+  const scroll = panelBody.scrollTop;
+  openAccountPanel();
+  const input = el('display-name-input');
+  if (typed !== null) input.value = typed;
+  if (focused) {
+    input.focus({ preventScroll: true });
+    input.setSelectionRange(...caret);
+  }
+  panelBody.scrollTop = scroll;
+}
+
 function openAccountPanel() {
   setOfficialStamp(false);
   activeRestaurantId = null;
