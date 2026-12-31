@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Burger Club</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🍔</text></svg>">
-<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/style.css?v=8">
 </head>
 <body>
 
@@ -73,13 +73,20 @@
           <label class="filter-check"><input type="checkbox" id="filter-official"> ⭐ Official Meeting Locations</label>
           <label class="filter-check"><input type="checkbox" id="filter-suggested"> 🔵 Suggested Meeting Locations</label>
           <label class="filter-check"><input type="checkbox" id="filter-favorites"> ❤️ My favorites</label>
+          <label class="filter-check filter-view"><input type="checkbox" id="burger-only"> 🍔 Show burger score only</label>
         </div>
       </div>
       <div id="places-view">
         <div id="entry-list"></div>
         <div id="empty-state">No places added yet.</div>
       </div>
-      <div id="leaderboard-view" class="hidden"></div>
+      <div id="leaderboard-view" class="hidden">
+        <div class="sidebar-tabs" role="group" aria-label="Rank by">
+          <button type="button" class="tab-btn active" data-score="total" aria-pressed="true">Total score</button>
+          <button type="button" class="tab-btn" data-score="burger" aria-pressed="false">Burger only</button>
+        </div>
+        <div id="leaderboard-lists"></div>
+      </div>
     </div>
     <div id="sidebar-backdrop"></div>
     <div id="map-area">
