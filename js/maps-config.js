@@ -7,7 +7,7 @@
 // console: only allow your own site's address to use it.
 // ============================================================
 
-export const GOOGLE_MAPS_API_KEY = "PASTE_YOUR_GOOGLE_MAPS_KEY_HERE";
+export const GOOGLE_MAPS_API_KEY = "AIzaSyB92uDPcIIUGcXch6BLs9NJFUl8nbwagdM";
 
 // The burger pins need a map ID. Google's demo ID works for testing;
 // swap in your own from the Cloud console (Map management) when you're ready.
