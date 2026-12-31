@@ -21,6 +21,9 @@
 
 * { box-sizing: border-box; }
 
+/* No pinch or double-tap zoom on the page itself. The map handles its own. */
+html { touch-action: pan-x pan-y; }
+
 html, body {
   margin: 0;
   height: 100%;
@@ -736,15 +739,11 @@ button {
   color: var(--ink);
 }
 .field textarea { resize: vertical; min-height: 60px; }
+.field input[readonly] { background: var(--paper-dim); cursor: default; }
 .field textarea:disabled { opacity: 0.55; cursor: not-allowed; }
 .slider-row input[type="range"]:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .suggestions {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  z-index: 20;
   background: var(--white);
   border: 1px solid var(--ink);
   border-radius: 8px;
@@ -1001,6 +1000,11 @@ button {
 
 ::-webkit-scrollbar { width: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
+/* iPhones zoom the page when you tap a text box or menu smaller than 16px */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: 16px !important; }
+}
 
 @media (max-width: 760px) {
   .menu-toggle { display: inline-flex; }
