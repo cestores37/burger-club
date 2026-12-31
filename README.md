@@ -31,7 +31,31 @@ Re-publish the rules in the Firebase console after editing.
 > `firestore.rules`, which only lets your admin email(s) write to
 > `restaurants`, and only lets each person write their own review.
 
-## 3. Add your friends as users
+## 3. Get a Google Maps key
+
+Google requires a billing account with a card on file, even if you stay
+within the free monthly usage.
+
+1. Go to [console.cloud.google.com](https://console.cloud.google.com) and
+   create a **new project** just for maps. (Turning on billing in your Firebase
+   project would move it off the free Spark plan.)
+2. Turn on **Billing** for that project.
+3. **APIs & Services → Library** → enable **Maps JavaScript API** and
+   **Places API (New)**.
+4. **APIs & Services → Credentials → Create credentials → API key**, then
+   restrict it:
+   - **Application restrictions → Websites**: add
+     `https://YOUR_USERNAME.github.io/*` and `http://localhost:8000/*`.
+   - **API restrictions**: only the two APIs above.
+5. Paste the key into `js/maps-config.js`.
+6. Optional: under **Quotas**, set a daily cap on both APIs, and add a
+   budget alert under **Billing**, so a surprise can't get expensive.
+
+Visitors can see this key in the page's code. That's normal for Google Maps on
+a website; the website restriction is what stops other sites from using it, so
+don't skip it.
+
+## 4. Add your friends as users
 
 There's intentionally no public sign-up page (so randoms can't join). Instead:
 
@@ -41,7 +65,7 @@ There's intentionally no public sign-up page (so randoms can't join). Instead:
    flow built in, so pick something they're fine using, or add one later if
    you want.
 
-## 4. Run it locally to test (optional)
+## 5. Run it locally to test (optional)
 
 You can just open `index.html` in a browser, but ES module imports work
 better served over http. Easiest way:
@@ -52,7 +76,7 @@ python3 -m http.server 8000
 # visit http://localhost:8000
 ```
 
-## 5. Put it on GitHub Pages (free hosting)
+## 6. Put it on GitHub Pages (free hosting)
 
 1. Create a new **public** repo on GitHub (private repos need a paid plan for
    Pages on personal accounts).
@@ -71,7 +95,7 @@ python3 -m http.server 8000
    `https://YOUR_USERNAME.github.io/YOUR_REPO/`.
 
 You're set. Log in as admin, click **+ Add a place**, type in an address
-(it geocodes automatically via OpenStreetMap), and it'll drop a pin.
+(Google looks it up automatically), and it'll drop a pin.
 Everyone else logs in, clicks a pin or a card in the sidebar, and leaves
 their rating.
 
@@ -85,10 +109,9 @@ their rating.
   - `restaurants` — the places (name, address, lat/lng, who added it)
   - `reviews` — one doc per person per place, id'd as `{restaurantId}_{uid}`
     so re-rating a place just overwrites your own review.
-- **Map**: Leaflet.js + OpenStreetMap tiles — free, no API key or billing
-  account required (unlike Google Maps).
-- **Geocoding**: OpenStreetMap's Nominatim API turns the address you type
-  into map coordinates automatically.
+- **Map**: Google Maps JavaScript API, with the key in `js/maps-config.js`.
+- **Search and addresses**: Google Places API (New) suggests places as you
+  type and turns addresses into map coordinates (`js/google-maps.js`).
 
 ## Extending it later
 

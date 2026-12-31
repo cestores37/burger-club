@@ -1,4 +1,6 @@
 import { firebaseConfig, ADMIN_EMAILS } from './firebase-config.js';
+import { GOOGLE_MAP_ID } from './maps-config.js';
+import { loadGoogleMaps, searchPlaces, findAddress } from './google-maps.js';
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.0/firebase-app.js";
 import {
@@ -22,7 +24,12 @@ let reviews = [];        // [{id, restaurantId, userId, userName, rating, commen
 let users = [];          // [{id (uid), email, displayName}]
 let favorites = [];      // [{id ("uid_restaurantId"), userId, restaurantId}]
 let map = null;
-let markers = new Map(); // restaurantId -> leaflet marker
+let mapLoading = false;
+let mapRejected = false;    // Google refused the API key
+let AdvancedMarker = null;  // Google's marker class, set once the map loads
+let infoWindow = null;      // one shared popup, moved from pin to pin
+let infoRestaurantId = null; // which place the popup is showing
+let markers = new Map(); // restaurantId -> Google Maps marker
 let activeRestaurantId = null;
 let activeUserId = null;
 let panelMode = null; // 'detail' | 'add' | 'account' | 'user'
@@ -418,10 +425,7 @@ function renderEntryList() {
     card.addEventListener('click', () => {
       const id = card.dataset.id;
       openDetailPanel(id);
-      if (markers.has(id)) {
-        map.flyTo(markers.get(id).getLatLng(), 15, { duration: 0.6 });
-        markers.get(id).openPopup();
-      }
+      focusMarker(id);
       closeSidebar();
     });
   });
@@ -476,10 +480,7 @@ function renderLeaderboard() {
     li.addEventListener('click', () => {
       const id = li.dataset.restaurant;
       openDetailPanel(id);
-      if (markers.has(id)) {
-        map.flyTo(markers.get(id).getLatLng(), 15, { duration: 0.6 });
-        markers.get(id).openPopup();
-      }
+      focusMarker(id);
       closeSidebar();
     });
   });
@@ -545,60 +546,92 @@ function openUserProfilePanel(userId) {
 }
 
 // ---------------- map ----------------
-function initMapIfNeeded() {
-  if (map) return;
-  map = L.map('map', { zoomControl: true }).setView([40.7128, -74.0060], 12);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
-    subdomains: 'abcd',
-    maxZoom: 20
-  }).addTo(map);
+async function initMapIfNeeded() {
+  if (map || mapLoading) return;
+  mapLoading = true;
+  try {
+    const maps = await loadGoogleMaps();
+    const [{ Map: GoogleMap, InfoWindow }, { AdvancedMarkerElement }] = await Promise.all([
+      maps.importLibrary('maps'), maps.importLibrary('marker')
+    ]);
+    AdvancedMarker = AdvancedMarkerElement;
+    infoWindow = new InfoWindow();
+    infoWindow.addListener('closeclick', () => { infoRestaurantId = null; });
+    map = new GoogleMap(el('map'), {
+      center: { lat: 40.7128, lng: -74.0060 },
+      zoom: 12,
+      mapId: GOOGLE_MAP_ID,
+      gestureHandling: 'greedy' // one-finger drag and plain scroll-to-zoom
+    });
+    renderMarkers(); // the places may have arrived before the map did
+  } catch (err) {
+    console.error(err);
+    showMapError(err.message);
+  } finally {
+    mapLoading = false;
+  }
 }
 
-function burgerDivIcon() {
-  return L.divIcon({
-    className: '',
-    html: `<div class="burger-pin"><span>🍔</span></div>`,
-    iconSize: [30, 30],
-    iconAnchor: [15, 28],
-    popupAnchor: [0, -26]
-  });
+function showMapError(message) {
+  el('map-error').textContent = message;
+  el('map-error').classList.remove('hidden');
 }
 
-function burgerDivIconSuggested() {
-  return L.divIcon({
-    className: '',
-    html: `<div class="burger-pin suggested"><span>🍔</span></div>`,
-    iconSize: [30, 30],
-    iconAnchor: [15, 28],
-    popupAnchor: [0, -26]
-  });
+// Google calls this by name when it rejects the API key.
+window.gm_authFailure = () => {
+  mapRejected = true;
+  showMapError('Google Maps rejected the API key. The browser console (F12) shows the exact reason.');
+};
+
+function burgerPin() {
+  const pin = document.createElement('div');
+  pin.className = 'burger-pin-wrap';
+  pin.innerHTML = '<div class="burger-pin"><span>🍔</span></div>';
+  return pin;
+}
+
+function openInfoWindow(id) {
+  const r = restaurants.find(x => x.id === id);
+  if (!r || !markers.has(id)) return;
+  infoRestaurantId = id;
+  infoWindow.setContent(`<div class="popup">${buildPopupHtml(r)}</div>`);
+  infoWindow.open({ map, anchor: markers.get(id), shouldFocus: false });
+}
+
+function focusMarker(id) {
+  if (!map || mapRejected || !markers.has(id)) return;
+  map.setZoom(15);
+  map.panTo(markers.get(id).position);
+  openInfoWindow(id);
 }
 
 function renderMarkers() {
-  if (!map) return;
+  if (!map || mapRejected) return;
   const seen = new Set();
   restaurants.forEach(r => {
     if (typeof r.lat !== 'number' || typeof r.lng !== 'number') return;
     if (!passesFilters(r)) return; // filtered out — don't show this pin
     seen.add(r.id);
-    const popupHtml = buildPopupHtml(r);
-    const icon = r.status === 'suggested' ? burgerDivIconSuggested() : burgerDivIcon();
-    if (markers.has(r.id)) {
-      const m = markers.get(r.id);
-      m.setLatLng([r.lat, r.lng]);
-      m.setPopupContent(popupHtml);
-      m.setIcon(icon);
-    } else {
-      const m = L.marker([r.lat, r.lng], { icon }).addTo(map);
-      m.bindPopup(popupHtml);
-      m.on('click', () => openDetailPanel(r.id));
+    let m = markers.get(r.id);
+    if (!m) {
+      m = new AdvancedMarker({ map, content: burgerPin(), gmpClickable: true });
+      m.addEventListener('gmp-click', () => {
+        openInfoWindow(r.id);
+        openDetailPanel(r.id);
+      });
       markers.set(r.id, m);
     }
+    m.position = { lat: r.lat, lng: r.lng };
+    m.title = r.name || '';
+    m.content.firstElementChild.classList.toggle('suggested', r.status === 'suggested');
+    if (infoRestaurantId === r.id) infoWindow.setContent(`<div class="popup">${buildPopupHtml(r)}</div>`);
   });
   // remove stale/filtered-out markers
   for (const [id, m] of markers.entries()) {
-    if (!seen.has(id)) { map.removeLayer(m); markers.delete(id); }
+    if (seen.has(id)) continue;
+    if (infoRestaurantId === id) { infoWindow.close(); infoRestaurantId = null; }
+    m.map = null;
+    markers.delete(id);
   }
 }
 
@@ -852,7 +885,7 @@ function renderDetailPanel(restaurantId) {
 }
 
 // ---------------- panel: add / suggest a place ----------------
-let selectedPlace = null; // {lat, lng} set once a suggestion is picked
+let selectedPlace = null; // {lat, lng, placeId} set once a suggestion is picked
 let searchDebounceId = null;
 let searchRequestSeq = 0;
 let placeFormMode = 'add'; // 'add' (admin, goes straight to Reviews) | 'suggest' (member, goes to To Be Tested)
@@ -904,6 +937,7 @@ function openPlaceFormPanel(mode, prefill) {
 
   searchInput.addEventListener('input', () => {
     selectedPlace = null;
+    searchRequestSeq++; // ignore results still on their way for the old text
     const q = searchInput.value.trim();
     clearTimeout(searchDebounceId);
     if (q.length < 3) {
@@ -933,48 +967,47 @@ suggestEntryBtn.addEventListener('click', () => {
 async function runPlaceSearch(q, suggestionsBox) {
   const seq = ++searchRequestSeq;
   try {
-    // Biased toward NYC (where the map defaults) — still finds places anywhere.
-    // Hard-restricted to the greater NYC metro area (all five boroughs + nearby NJ/LI) —
-    // the lat/lon bias alone wasn't strong enough to keep out far-away name matches.
-    const nycBbox = '-74.35,40.45,-73.55,41.05';
-    const resp = await fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=6&lat=40.7128&lon=-74.0060&bbox=${nycBbox}`);
-    const data = await resp.json();
+    const places = await searchPlaces(q);
     if (seq !== searchRequestSeq) return; // a newer search superseded this one
-    const features = data.features || [];
-    if (!features.length) {
+    if (!places.length) {
       suggestionsBox.innerHTML = `<div class="suggestion-item muted">No matches — you can still fill in the fields manually below.</div>`;
       suggestionsBox.classList.remove('hidden');
       return;
     }
-    suggestionsBox.innerHTML = features.map((f, i) => {
-      const p = f.properties;
-      const name = p.name || q;
-      const addrParts = [p.housenumber && p.street ? `${p.housenumber} ${p.street}` : p.street, p.city, p.state, p.postcode].filter(Boolean);
-      const addr = addrParts.join(', ');
-      return `<button type="button" class="suggestion-item" data-idx="${i}">
-        <div class="s-name">${escapeHtml(name)}</div>
-        <div class="s-addr">${escapeHtml(addr)}</div>
-      </button>`;
-    }).join('');
+    suggestionsBox.innerHTML = places.map((p, i) => `<button type="button" class="suggestion-item" data-idx="${i}">
+        <div class="s-name">${escapeHtml(p.name)}</div>
+        <div class="s-addr">${escapeHtml(p.address)}</div>
+      </button>`).join('');
     suggestionsBox.classList.remove('hidden');
     suggestionsBox.querySelectorAll('.suggestion-item[data-idx]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const f = features[Number(btn.dataset.idx)];
-        const p = f.properties;
-        const name = p.name || q;
-        const addrParts = [p.housenumber && p.street ? `${p.housenumber} ${p.street}` : p.street, p.city, p.state, p.postcode].filter(Boolean);
-        el('new-name').value = name;
-        el('new-address').value = addrParts.join(', ');
-        const [lng, lat] = f.geometry.coordinates;
-        selectedPlace = { lat, lng };
-        suggestionsBox.classList.add('hidden');
-        el('place-search').value = name;
-      });
+      btn.addEventListener('click', () => pickPlace(places[Number(btn.dataset.idx)], suggestionsBox));
     });
   } catch (err) {
+    console.error(err);
     if (seq !== searchRequestSeq) return;
     suggestionsBox.innerHTML = `<div class="suggestion-item muted">Search failed — you can still fill in the fields manually below.</div>`;
     suggestionsBox.classList.remove('hidden');
+  }
+}
+
+async function pickPlace(place, suggestionsBox) {
+  const seq = ++searchRequestSeq;
+  const addressInput = el('new-address');
+  const saveBtn = el('geocode-save-btn');
+  el('place-search').value = place.name;
+  el('new-name').value = place.name;
+  addressInput.value = place.address;
+  suggestionsBox.classList.add('hidden');
+  saveBtn.disabled = true; // until the full address and coordinates arrive
+  try {
+    const { address, ...location } = await place.getDetails();
+    if (seq !== searchRequestSeq || !addressInput.isConnected) return; // moved on to another search or closed the form
+    addressInput.value = address || place.address;
+    selectedPlace = location;
+  } catch (err) {
+    console.error(err); // saving will look the address up instead
+  } finally {
+    saveBtn.disabled = false;
   }
 }
 
@@ -1004,28 +1037,23 @@ async function handleAddEntry() {
   btn.disabled = true;
 
   try {
-    let lat, lng;
-    if (selectedPlace) {
-      // Coordinates already known from the picked suggestion — no extra lookup needed.
-      ({ lat, lng } = selectedPlace);
-    } else {
-      // Manual entry (no suggestion picked) — geocode the typed address as a fallback.
+    let location = selectedPlace;
+    if (!location) {
+      // Manual entry (no suggestion picked) — look up the typed address.
       btn.textContent = 'Looking up address...';
-      const resp = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(address)}`);
-      const results = await resp.json();
-      if (!results.length) {
+      location = await findAddress(address);
+      if (!location) {
         errBox.textContent = "Couldn't find that address — try adding city/state, or check spelling.";
         btn.disabled = false; btn.textContent = defaultLabel;
         return;
       }
-      lat = parseFloat(results[0].lat);
-      lng = parseFloat(results[0].lon);
     }
     const payload = {
       name,
       address,
-      lat,
-      lng,
+      lat: location.lat,
+      lng: location.lng,
+      placeId: location.placeId,
       addedBy: currentUser.email,
       addedByUid: currentUser.uid,
       createdAt: serverTimestamp()
@@ -1040,6 +1068,7 @@ async function handleAddEntry() {
     await addDoc(collection(db, 'restaurants'), payload);
     closePanel();
   } catch (err) {
+    console.error(err);
     errBox.textContent = "Something went wrong saving that place. Try again.";
     btn.disabled = false; btn.textContent = defaultLabel;
   }
@@ -1191,10 +1220,7 @@ function openAccountPanel() {
     item.addEventListener('click', () => {
       const id = item.dataset.favGoto;
       openDetailPanel(id);
-      if (markers.has(id) && map) {
-        map.flyTo(markers.get(id).getLatLng(), 15, { duration: 0.6 });
-        markers.get(id).openPopup();
-      }
+      focusMarker(id);
       closeSidebar();
     });
   });

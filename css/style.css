@@ -435,9 +435,25 @@ button {
   font-size: 13px;
 }
 
-#map {
+#map-area {
   flex: 1;
   min-width: 0;
+  position: relative;
+}
+#map { height: 100%; }
+#map-error {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 12px 16px;
+  background: var(--white);
+  border: 1px solid var(--red);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  font-size: 14px;
 }
 
 #sidebar-backdrop {
@@ -493,6 +509,7 @@ button {
 
 /* ---------- Map popup / marker ---------- */
 
+.burger-pin-wrap { padding-bottom: 6px; } /* puts the pin's tip on the exact spot */
 .burger-pin {
   width: 30px;
   height: 30px;
@@ -514,13 +531,13 @@ button {
   background: var(--blue);
 }
 
-.leaflet-popup-content-wrapper {
+.gm-style .gm-style-iw-c {
   background: var(--white);
   border-radius: var(--radius);
   border: 1px solid var(--ink);
 }
-.leaflet-popup-content { margin: 12px 14px; min-width: 220px; }
-.leaflet-popup-tip { background: var(--white); }
+.popup { width: 232px; padding: 0 14px 12px 0; font-family: 'Karla', sans-serif; font-weight: 400; color: var(--ink); }
+.gm-style .gm-style-iw-tc::after { background: var(--white); }
 
 .popup-title {
   font-family: 'Anton', sans-serif;
